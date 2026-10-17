@@ -153,6 +153,14 @@ class Database(metaclass=SingletonMeta):
             )
         """)
 
+        # SEMANA 8 - DECORATOR: la cadena de beneficios elegida se
+        # guarda como codigos separados por coma y se reconstruye
+        # al mostrar la cuenta (ver decorator.armar_cuenta).
+        try:
+            self.ejecutar("ALTER TABLE cuentas ADD COLUMN beneficios TEXT DEFAULT ''")
+        except Exception:
+            pass  # la columna ya existe en bases creadas antes
+
     # ------------------------------------------------------------------
     def _sembrar_iniciales(self):
         """Datos de ejemplo para que la app funcione desde el primer dia."""

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titulo %}Reporte Crediticio{% endblock %}
+{% block contenido %}
+
+<h1>Reporte crediticio — {{ reporte.cliente_nombre }}</h1>
+<p class="intro">
+  Información crediticia consolidada. El acceso pasa por un proxy con control de
+  permisos, caché de resultados y auditoría de cada consulta.
+</p>
+
+<div class="grid-dos">
+  <div class="panel">
+    <h2>Scoring crediticio</h2>
+    <table class="tabla">
+      <tr><th>Puntaje</th><td>{{ reporte.score }} ({{ reporte.nivel_score }})</td></tr>
+      <tr><th>Fuente</th><td>{{ reporte.fuente_score }}</td></tr>
+      <tr><th>KYC</th><td>{{ reporte.kyc_nivel }}</td></tr>
+      <tr><th>Riesgo AML</th><td><span class="nivel nivel-{{ reporte.aml_riesgo }}">{{ reporte.aml_riesgo }}</span></td></tr>
+      <tr><th>Deuda total</th><td>{{ "%.2f"|format(reporte.deuda_total) }} {{ config.moneda() }}</td></tr>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Posición financiera</h2>
+    <table class="tabla">
+      <tr><th>Cuentas</th><td>{{ reporte.n_cuentas }} — saldo {{ "%.2f"|format(reporte.saldo_total) }}</td></tr>
+      <tr><th>Préstamos activos</th><td>{{ reporte.n_prestamos }}</td></tr>
+      <tr><th>Invertido</th><td>{{ "%.2f"|format(reporte.invertido) }} {{ config.moneda() }}</td></tr>
+      <tr><th>Movimientos</th><td>{{ reporte.n_movimientos }}</td></tr>
+      <tr><th>Generado</th><td>{{ reporte.generado }}</td></tr>
+      <tr><th>Origen</th><td>{{ 'Cache (proxy)' if reporte.desde_cache else 'Consulta completa' }}</td></tr>
+    </table>
+  </div>
+</div>
+
+<a class="btn-enlace" href="{{ url_for('clientes') }}">Volver a fichas</a>
+
+{% endblock %}

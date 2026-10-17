@@ -37,6 +37,8 @@
       <a href="{{ url_for('transacciones') }}">Transacciones</a>
       <a href="{{ url_for('prestamos') }}">Prestamos</a>
       <a href="{{ url_for('inversiones') }}">Inversiones</a>
+      <a href="{{ url_for('cartera') }}">Cartera</a>
+      <a href="{{ url_for('reportes') }}">Reportes</a>
       <a href="{{ url_for('fraude') }}">Fraude</a>
       {% if session.get('rol') == 'ADMIN' %}
         <a href="{{ url_for('cumplimiento') }}">Cumplimiento</a>

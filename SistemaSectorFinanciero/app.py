@@ -11,6 +11,13 @@
                             (ruta /transacciones -> servicio central).
   - Semana 4 (Builder)    : prestamos (ruta /prestamos) e
                             inversiones (ruta /inversiones).
+  - Semana 7 (Bridge)     : reportes multiformato (ruta /reportes).
+  - Semana 8 (Composite)  : cartera financiera (ruta /cartera).
+  - Semana 8 (Decorator)  : beneficios de cuenta (ruta /cuentas).
+  - Semana 9 (Facade)     : proceso de credito (ruta /prestamos).
+  - Semana 10 (Flyweight) : ficha comercial compartida por producto.
+  - Semana 10 (Proxy)     : reporte crediticio protegido (ruta
+                            /clientes/reporte/<id>).
 
  ROLES:
   - ADMIN  : administra el sistema y los usuarios / ve todo.
@@ -35,11 +42,17 @@ from banco_service import banco_service
 from kyc_aml_service import servicio_cumplimiento
 from auth_service import auth_service
 from builders import (
-    PrestamoBuilder,
-    PrestamoDirector,
     InversionBuilder,
     InversionDirector,
 )
+
+# ---- SEMANA 7 (Bridge) / SEMANA 9 (Facade) / SEMANA 10 (Proxy) ----
+from bridge import obtener_reporte, TIPOS_REPORTE, FORMATOS
+from facade import FachadaCredito
+from proxy import proxy_reportes
+
+# La fachada es unica para todo el proceso de credito.
+fachada_credito = FachadaCredito()
 
 app = Flask(__name__)
 app.secret_key = "banco-patrones-seguridad"
@@ -159,6 +172,65 @@ def clientes():
     )
 
 
+# -----------------------------------------------------------------
+# SEMANA 10 - PROXY: reporte crediticio con control de acceso,
+# cache y auditoria. La vista NUNCA toca el sujeto real.
+# -----------------------------------------------------------------
+@app.route("/clientes/reporte/<int:cliente_id>")
+@login_requerido()
+def reporte_crediticio(cliente_id):
+    try:
+        reporte = proxy_reportes.obtener_reporte(
+            session.get("cliente_id"), session.get("rol"), cliente_id
+        )
+    except PermissionError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("clientes"))
+    flash(
+        f"Reporte {'servido desde cache' if reporte['desde_cache'] else 'generado ahora'} "
+        f"(score {reporte['score']} via {reporte['fuente_score']}).",
+        "ok",
+    )
+    return render_template("reporte_crediticio.html", reporte=reporte)
+
+
+# =================================================================
+# SEMANA 8 - CARTERA -> COMPOSITE (arbol de productos por cliente)
+# =================================================================
+@app.route("/cartera")
+@login_requerido()
+def cartera():
+    raiz, filas = banco_service.cartera(cliente_id=ambito_cliente())
+    return render_template(
+        "cartera.html",
+        raiz=raiz,
+        filas=filas,          # [(nivel, nombre, valor), ...] recorrido recursivo
+        neto=raiz.valor(),
+    )
+
+
+# =================================================================
+# SEMANA 7 - REPORTES -> BRIDGE (reporte x formato, combinables)
+# =================================================================
+@app.route("/reportes", methods=["GET"])
+@login_requerido()
+def reportes():
+    tipo = request.args.get("tipo", "CUENTAS")
+    formato = request.args.get("formato", "HTML")
+    reporte = obtener_reporte(tipo, formato)
+    respuesta = reporte.generar()       # el BRIDGE une ambas dimensiones
+    es_html = respuesta.lstrip().startswith("<h3>")
+    return render_template(
+        "reportes.html",
+        salida=respuesta,
+        es_html=es_html,
+        tipo_elegido=tipo,
+        formato_elegido=formato,
+        tipos=list(TIPOS_REPORTE.keys()),
+        formatos=list(FORMATOS.keys()),
+    )
+
+
 # =================================================================
 # CUMPLIMIENTO (panel regulatorio KYC/AML, solo administradores)
 # =================================================================
@@ -217,6 +289,8 @@ def panel_admin():
 
 # =================================================================
 # CUENTAS  ->  SEMANA 2: FACTORY METHOD
+#             SEMANA 8: DECORATOR (beneficios opcionales)
+#             SEMANA 10: FLYWEIGHT (ficha comercial compartida)
 # =================================================================
 @app.route("/cuentas", methods=["GET", "POST"])
 @login_requerido()
@@ -227,22 +301,33 @@ def cuentas():
         tipo = request.form.get("tipo")
         saldo = float(request.form.get("saldo") or 0)
         canal = request.form.get("canal", "WEB")
+        # [SEMANA 8 - DECORATOR] checkboxes de beneficios opcionales.
+        beneficios = request.form.getlist("beneficios")
 
         # [SEMANA 2 - FACTORY METHOD] La creacion concreta queda delegada
-        # en banco_service.crear_cuenta() -> obtener_fabrica(tipo).
-        numero, cuenta = banco_service.crear_cuenta(cliente_id, tipo, saldo, canal)
+        # en banco_service.crear_cuenta() -> obtener_fabrica(tipo). El
+        # DECORATOR envuelve la base con los beneficios elegidos.
+        numero, cuenta, descripcion = banco_service.crear_cuenta(
+            cliente_id, tipo, saldo, canal, beneficios=beneficios
+        )
         flash(
-            f"Cuenta {numero} creada ({cuenta.tipo}) por el canal {canal}.",
+            f"Cuenta {numero} creada ({cuenta.tipo}) por el canal {canal}. "
+            f"Paquete: {descripcion}",
             "ok",
         )
         return redirect(url_for("cuentas"))
 
     return render_template(
         "cuentas.html",
-        cuentas=banco_service.listar_cuentas(cliente_id=ambito_cliente()),
+        cuentas=banco_service.cuentas_con_detalles(cliente_id=ambito_cliente()),
         clientes=banco_service.listar_clientes(),
         tipos=["AHORRO", "CORRIENTE", "INVERSION"],
         canales=config.canales(),
+        beneficios=[
+            {"codigo": b["codigo"], "etiqueta": b["etiqueta"], "cuota": b["cuota"]}
+            for b in banco_service.catalogo_beneficios()
+        ],
+        estadisticas_flyweight=banco_service.estadisticas_flyweight(),
     )
 
 
@@ -300,7 +385,8 @@ def transacciones():
 
 
 # =================================================================
-# PRESTAMOS  ->  SEMANA 4: BUILDER + DIRECTOR
+# PRESTAMOS  ->  SEMANA 4: BUILDER + DIRECTOR (subsistema interno)
+#                SEMANA 9: FACADE (ventanilla unica del credito)
 # =================================================================
 @app.route("/prestamos", methods=["GET", "POST"])
 @login_requerido()
@@ -311,24 +397,18 @@ def prestamos():
         monto = float(request.form.get("monto") or 0)
         plazo = int(request.form.get("plazo") or 12)
 
-        director = PrestamoDirector()
-        builder = PrestamoBuilder()
-        # [SEMANA 4 - BUILDER] La secuencia exacta la dicta el DIRECTOR,
-        # ensamblando el prestamo paso a paso.
-        if tipo == "PERSONAL":
-            director.prestamo_personal(builder, cliente_id, monto, plazo)
-        elif tipo == "HIPOTECARIO":
-            director.prestamo_hipotecario(builder, cliente_id, monto, plazo)
-        else:
-            director.prestamo_vehicular(builder, cliente_id, monto, plazo)
+        # [SEMANA 9 - FACADE] Una sola llamada coordina TODO el proceso:
+        # KYC/AML (semana 1) -> buró de credito via ADAPTER (semana 7)
+        # -> antifraude (semana 1) -> capacidad de pago -> registro del
+        # prestamo con el BUILDER (semana 4).
+        resultado = fachada_credito.evaluar_solicitud(cliente_id, tipo, monto, plazo)
 
-        prestamo = builder.construir()
-        cuota = prestamo.registrar()
-        flash(
-            f"Prestamo {tipo} creado. "
-            f"Cuota mensual estimada: {cuota:.2f} {config.moneda()}",
-            "ok",
-        )
+        detalle = " | ".join(f"{p[0]}: {p[2]}" for p in resultado["pasos"])
+        if resultado["aprobado"]:
+            flash(f"Prestamo APROBADO. Cuota: {resultado['cuota']:.2f} {config.moneda()}. "
+                  f"Evaluacion -> {detalle}", "ok")
+        else:
+            flash(f"Prestamo RECHAZADO: {resultado['motivo']}. Evaluacion -> {detalle}", "error")
         return redirect(url_for("prestamos"))
 
     return render_template(

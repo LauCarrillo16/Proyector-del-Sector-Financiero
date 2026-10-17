@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block titulo %}Cartera{% endblock %}
+{% block contenido %}
+
+<h1>Cartera financiera</h1>
+<p class="intro">
+  Vista unificada de los productos: cuentas (activos), inversiones (activos estimados)
+  y préstamos (pasivos). Los totales se calculan de forma recursiva sobre toda la
+  jerarquía, sin importar cuántos niveles tenga la cartera.
+</p>
+
+<div class="grid-dos">
+  <div class="panel">
+    <h2>Estructura de la cartera</h2>
+    <table class="tabla">
+      <tr><th>Nivel</th><th>Componente</th><th>Valor</th></tr>
+      {% for nivel, nombre, valor in filas %}
+        <tr>
+          <td style="padding-left: {{ nivel * 24 }}px">
+            {% if nivel == 0 %}▸{% else %}└{% endif %}
+          </td>
+          <td>{{ nombre }}</td>
+          <td>{{ "%.2f"|format(valor) }}</td>
+        </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Patrimonio</h2>
+    <p><strong>Patrimonio neto (activos - pasivos):</strong>
+      {{ "%.2f"|format(neto) }} {{ config.moneda() }}</p>
+    {% if session.get('rol') == 'ADMIN' %}
+      <p class="intro">
+        Como administrador ves la cartera global: cada cliente es una subcartera
+        dentro de la misma jerarquía.
+      </p>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

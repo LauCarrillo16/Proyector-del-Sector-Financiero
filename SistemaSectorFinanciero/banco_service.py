@@ -1,17 +1,21 @@
 """
-==================================================================
+=================================================================
  SERVICIO CENTRAL DEL BANCO
-==================================================================
+=================================================================
  Orquesta las operaciones del core bancario. En este modulo se
  conectan los patrones trabajados por semana:
 
   - SEMANA 1 (Singleton) : ConfigManager, Database, LoggerService,
-                           FraudDetector  (instancias unicas).
+                           FraudDetector (instancias unicas).
   - SEMANA 2 (Factory Method): creacion de cuentas.
   - SEMANA 3 (Abstract Factory): familia de objetos por CANAL
-                                 (operacion, notificacion, auditoria).
+                           (operacion, notificacion, auditoria).
   - SEMANA 4 (Builder)   : prestamos e inversiones (en app.py).
-==================================================================
+  - SEMANA 7 (Bridge)    : reportes con formato independiente.
+  - SEMANA 8 (Composite) : cartera financiera de un cliente.
+  - SEMANA 8 (Decorator) : beneficios apilables a las cuentas.
+  - SEMANA 10 (Flyweight): ficha comercial compartida por producto.
+=================================================================
 """
 
 from datetime import datetime
@@ -23,22 +27,40 @@ from fraud_detector import detector_fraude
 from factory_method import obtener_fabrica
 from abstract_factory import obtener_fabrica_canal
 
+# ---- SEMANA 8 (Decorator) / SEMANA 10 (Flyweight) / SEMANA 8 (Composite) ----
+from decorator import armar_cuenta, CATALOGO_BENEFICIOS
+from flyweight import fabrica_flyweights
+from composite import construir_cartera
+
 
 class BancoService:
     """Capa de aplicacion que usa los patrones de cada semana."""
 
     # ------------------------------------------------------------------
     # SEMANA 2 - Factory Method  (crear cuenta)
+    # SEMANA 8 - Decorator       (beneficios opcionales de la cuenta)
+    # SEMANA 10 - Flyweight      (ficha comercial compartida del tipo)
     # ------------------------------------------------------------------
-    def crear_cuenta(self, cliente_id, tipo, saldo_inicial, canal):
+    def crear_cuenta(self, cliente_id, tipo, saldo_inicial, canal, beneficios=None):
         """
         Usa el FACTORY METHOD (semana 2): obtiene la fabrica concreta
         según el tipo y deja que el método plantilla registre la cuenta.
+        Los DECORATOR (semana 8) se guardan como codigos y la ficha
+        comercial se toma del FLYWEIGHT (semana 10) compartido.
         """
         fabrica = obtener_fabrica(tipo)          # elige la fabrica concreta
         numero, cuenta = fabrica.registrar_cuenta(cliente_id, None, saldo_inicial, canal)
-        logger.evento("CREAR_CUENTA", f"tipo={tipo} numero={numero} canal={canal}")
-        return numero, cuenta
+
+        if beneficios:
+            # La fila ya existe: persistimos la cadena de beneficios.
+            Database().ejecutar(
+                "UPDATE cuentas SET beneficios = ? WHERE numero = ?",
+                (",".join(beneficios), numero),
+            )
+        decorada = armar_cuenta(tipo, saldo_inicial, beneficios)
+        fabrica_flyweights.obtener("CUENTA", tipo).mostrar(contexto=numero)
+        logger.evento("CREAR_CUENTA", f"tipo={tipo} numero={numero} canal={canal} beneficios={beneficios}")
+        return numero, cuenta, decorada.descripcion()
 
     # ------------------------------------------------------------------
     # SEMANA 1 + SEMANA 3 - procesar una operacion (transaccion)
@@ -212,6 +234,54 @@ class BancoService:
             parametros.append(cliente_id)
         sql += " ORDER BY i.id DESC"
         return Database().consultar(sql, parametros)
+
+
+    # ------------------------------------------------------------------
+    # SEMANA 8 (Decorator) + SEMANA 10 (Flyweight): vista de cuentas
+    # con beneficios reconstruidos y ficha comercial compartida.
+    # ------------------------------------------------------------------
+    def cuentas_con_detalles(self, cliente_id=None):
+        cuentas = self.listar_cuentas(cliente_id=cliente_id)
+        detalle = []
+        for cta in cuentas:
+            codigos = (cta["beneficios"] or "").split(",") if cta["beneficios"] else []
+            cuenta_decorada = armar_cuenta(cta["tipo"], cta["saldo"], codigos)
+            flyweight = fabrica_flyweights.obtener("CUENTA", cta["tipo"])
+            detalle.append({
+                "fila": cta,
+                "codigos": codigos,
+                "descripcion": cuenta_decorada.descripcion(),
+                "cuota_mensual": cuenta_decorada.costo_mensual(),
+                "ficha_comercial": flyweight.mostrar(),
+            })
+        return detalle
+
+    # ------------------------------------------------------------------
+    # SEMANA 8 - Composite: cartera financiera (arbol de productos).
+    # ------------------------------------------------------------------
+    def cartera(self, cliente_id=None):
+        """Devuelve (raiz, filas_resumen, patrimonio_netos).
+
+        cliente_id None (ADMIN) -> CarteraGlobal con una cartera por cliente.
+        """
+        raiz = construir_cartera(cliente_id)
+        resumen = raiz.resumen()
+        return raiz, resumen
+
+    # ------------------------------------------------------------------
+    # SEMANA 10 - Flyweight: estadisticas de reuso de fichas.
+    # ------------------------------------------------------------------
+    def estadisticas_flyweight(self):
+        return fabrica_flyweights.estadisticas()
+
+    # ------------------------------------------------------------------
+    # SEMANA 8 - DECORATOR: catalogo visible en el formulario de cuenta.
+    # ------------------------------------------------------------------
+    def catalogo_beneficios(self):
+        return [
+            {"codigo": codigo, **datos}
+            for codigo, datos in CATALOGO_BENEFICIOS.items()
+        ]
 
 
 banco_service = BancoService()

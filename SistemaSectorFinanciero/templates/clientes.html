@@ -20,13 +20,18 @@
     {% if session.get('rol') == 'ADMIN' %}Clientes del sistema{% else %}Mi ficha{% endif %}
   </h2>
     <table class="tabla">
-      <tr><th>Nombre</th><th>Identificacion</th><th>KYC</th><th>AML</th></tr>
+      <tr><th>Nombre</th><th>Identificacion</th><th>KYC</th><th>AML</th><th>Reporte crediticio</th></tr>
       {% for c in clientes %}
         <tr>
           <td>{{ c.nombre }}</td>
           <td>{{ c.identificacion }}</td>
           <td>{{ c.kyc_nivel }}</td>
           <td><span class="nivel nivel-{{ c.aml_riesgo }}">{{ c.aml_riesgo }}</span></td>
+          <td>
+            <a class="btn-enlace" href="{{ url_for('reporte_crediticio', cliente_id=c.id) }}">
+              Ver reporte
+            </a>
+          </td>
         </tr>
       {% endfor %}
     </table>

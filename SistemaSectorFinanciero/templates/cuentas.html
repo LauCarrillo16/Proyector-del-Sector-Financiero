@@ -5,7 +5,9 @@
 <h1>Cuentas</h1>
 <p class="intro">
   Abre nuevas cuentas bancarias de tipo Ahorro, Corriente o de Inversión. El sistema
-  genera automáticamente el número de cuenta y registra el canal de apertura.
+  genera automáticamente el número de cuenta, registra el canal de apertura y permite
+  añadir <strong>beneficios opcionales</strong> (seguro, cashback, sin comisiones, atención
+  prioritaria) que se aplican sobre la cuenta sin cambiar su tipo base.
 </p>
 
 <div class="grid-dos">
@@ -35,6 +37,17 @@
           {% for c in canales %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
         </select>
       </label>
+
+      <fieldset>
+        <legend>Beneficios opcionales (cuota mensual)</legend>
+        {% for b in beneficios %}
+          <label class="casilla">
+            <input type="checkbox" name="beneficios" value="{{ b.codigo }}">
+            {{ b.etiqueta }} (+{{ "%.2f"|format(b.cuota) }})
+          </label>
+        {% endfor %}
+      </fieldset>
+
       <button type="submit">Crear cuenta</button>
     </form>
   </div>
@@ -42,17 +55,24 @@
   <div class="panel">
     <h2>Cuentas registradas</h2>
     <table class="tabla">
-      <tr><th>Numero</th><th>Tipo</th><th>Cliente</th><th>Saldo</th><th>Canal</th></tr>
-      {% for cta in cuentas %}
+      <tr><th>Numero</th><th>Tipo</th><th>Cliente</th><th>Saldo</th><th>Canal</th><th>Beneficios</th><th>Cuota mensual</th></tr>
+      {% for d in cuentas %}
+        {% set cta = d.fila %}
         <tr>
           <td>{{ cta.numero }}</td>
           <td>{{ cta.tipo }}</td>
           <td>{{ cta.nombre_cliente }}</td>
           <td>{{ "%.2f"|format(cta.saldo) }}</td>
           <td>{{ cta.canal }}</td>
+          <td>
+            {% if d.codigos %}{{ d.codigos|join(', ') }}{% else %}&mdash;{% endif %}
+          </td>
+          <td>{{ "%.2f"|format(d.cuota_mensual) }}</td>
         </tr>
       {% endfor %}
     </table>
+    <p><small>{{ estadisticas_flyweight.instancias }} fichas comerciales compartidas por
+    {{ estadisticas_flyweight.usos }} usos (catálogo de {{ estadisticas_flyweight.catalogo }} productos).</small></p>
   </div>
 </div>
 

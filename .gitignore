@@ -1,0 +1,16 @@
+# Caché/archivos generados por Python
+__pycache__/
+*.pyc
+
+# Base de datos generada en ejecución
+*.db
+*.sqlite
+
+# Herramientas/entornos
+.venv/
+venv/
+.pytest_cache/
+
+# Sistema operativo
+Thumbs.db
+.DS_Store

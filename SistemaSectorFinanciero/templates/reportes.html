@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titulo %}Reportes{% endblock %}
+{% block contenido %}
+
+<h1>Reportes</h1>
+<p class="intro">
+  Cada reporte (cuentas, transacciones, cartera) puede presentarse en cualquier
+  formato de salida. Eligen una combinación y el sistema la une en tiempo de
+  ejecución: agregar un reporte o un formato nuevos no afecta a los demás.
+</p>
+
+<div class="panel">
+  <h2>Generar reporte</h2>
+  <form method="get">
+    <label>Tipo de reporte
+      <select name="tipo">
+        {% for t in tipos %}<option value="{{ t }}" {{ 'selected' if t == tipo_elegido }}>{{ t }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Formato de salida
+      <select name="formato">
+        {% for f in formatos %}<option value="{{ f }}" {{ 'selected' if f == formato_elegido }}>{{ f }}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit">Generar</button>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Salida ({{ tipo_elegido }} / {{ formato_elegido }})</h2>
+  {% if es_html %}
+    {{ salida|safe }}
+  {% else %}
+    <pre class="salida-reporte">{{ salida }}</pre>
+  {% endif %}
+</div>
+
+{% endblock %}
