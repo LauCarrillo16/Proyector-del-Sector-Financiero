@@ -2,6 +2,8 @@
 
 Sistema bancario desarrollado como un proyecto progresivo para aplicar e integrar diferentes **patrones de diseño de software**.
 
+**Cobertura: Cortes 1, 2 y 3 · Semanas 1–4, 7–10 y 12–15 · 20 patrones GoF** (creacionales, estructurales y de comportamiento).
+
 El sistema permite gestionar clientes, cuentas bancarias, transacciones, préstamos, inversiones, alertas de fraude, cumplimiento KYC/AML y administración de usuarios.
 
 Los patrones de diseño se implementan directamente en el código fuente. Para mantener una interfaz gráfica limpia, **los nombres de los patrones no se muestran en las páginas del sistema**. Cada implementación se encuentra identificada mediante comentarios como:
@@ -28,6 +30,10 @@ El sistema cuenta con los siguientes módulos:
 * 📋 Gestión de cumplimiento KYC/AML.
 * 👨‍💼 Administración de usuarios y roles.
 * 📊 Dashboard general del sistema.
+* 🧾 Cola de operaciones con deshacer (Semana 15).
+* 📡 Bus de eventos con oyentes configurables (Semana 14).
+* ↩️ Deshacer transacciones con Memento (Semana 13).
+* 🌡️ Ciclo de vida de las cuentas con estados (Semana 14).
 
 ---
 
@@ -581,6 +587,225 @@ cada intento de acceso.
 
 ---
 
+# Corte 3 — Patrones de Comportamiento
+
+---
+
+# Semana 12 — Patrones de Comportamiento (introducción)
+
+## 📌 Enfoque del corte
+
+A partir de esta semana el proyecto trabaja la familia de **patrones de comportamiento**: patrones que se ocupan de los **algoritmos** y la **comunicación entre objetos** (quién responde a qué evento, quién coordina a quién, cómo cambia el comportamiento según el estado).
+
+Todos se aplican sobre los módulos del negocio ya construidos: cuentas, transacciones, préstamos, inversiones y cartera.
+
+---
+
+# Semana 13 — Iterator + Mediator + Memento
+
+## 📌 Patrones implementados
+
+### Iterator
+
+Permite **recorrer una colección** elemento por elemento **sin exponer su estructura interna**.
+
+En el banco recorre la **cartera financiera** (árbol Composite de la semana 8) en preorden con pila explícita, y filtra/pagina el historial de transacciones sin recargar toda la tabla.
+
+### Mediator
+
+**Centraliza la comunicación** entre objetos que de otro modo tendrían que referenciarse directamente. Los "colegas" solo conocen al mediador.
+
+En el banco es el **coordinador central de transacciones** (`MediadorBancario`): coordina el detector de fraude (Semana 1), el Memento, los saldos, el registro y la publicación de eventos; la vista y el servicio ya no orquestan los subsistemas.
+
+### Memento
+
+Captura y restaura el **estado interno de un objeto** sin violar su encapsulamiento.
+
+En el banco es la **foto inmutable del saldo** (`MementoSaldo`): se guarda antes de cada operación y permite el botón **Deshacer última operación** en transacciones.
+
+---
+
+## 📂 Ubicación en el código
+
+**Iterator — `iterator.py`**
+
+| Elemento       | Implementación                                                    |
+| -------------- | ----------------------------------------------------------------- |
+| Iterador       | `IteradorCartera` (`primero()` / `siguiente()` + `__iter__`/`__next__`) |
+| Recorrido      | Preorden con pila explícita (sin recursión)                        |
+| Iterador 2     | `IteradorTransacciones` (filtro por tipo + paginación)             |
+| Agregado       | Componentes y compuestos del Composite (Semana 8)                  |
+
+**Mediator — `mediator.py`**
+
+| Elemento   | Implementación                                                              |
+| ---------- | ---------------------------------------------------------------------------- |
+| Mediador   | `MediadorBancario` (Singleton)                                               |
+| Colegas    | FraudDetector (S1), Memento, saldos, logger y bus de eventos (S14)           |
+| Contrato   | `operar()` centraliza depósitos, retiros y transferencias                    |
+
+**Memento — `memento.py`**
+
+| Elemento   | Implementación                                        |
+| ---------- | ----------------------------------------------------- |
+| Memento    | `MementoSaldo` (foto inmutable del saldo)              |
+| Originador | `OriginadorCuenta` (crea y restaura mementos)          |
+| Caretaker  | `GestorMementos` (pila de mementos por cuenta)         |
+
+---
+
+## ⚙️ Funcionamiento dentro del sistema
+
+- **Iterator**: `/cartera` lista el árbol con `IteradorCartera().recorrer()`; `/transacciones` pagina el historial con `?tipo=RETIRO&pagina=2`.
+- **Mediator**: cada operación de `/transacciones` pasa por `banco_service` → `MediadorBancario`, que coordina fraude, saldos, registro y eventos.
+- **Memento**: el botón **Deshacer última operación** de `/transacciones` restaura el saldo desde el memento guardado antes de cada operación.
+
+## 🖥️ Funcionalidades relacionadas
+
+| Página            | Uso del patrón                                        |
+| ----------------- | ------------------------------------------------------ |
+| **Cartera**       | Iterator: recorrido del árbol sin recursión            |
+| **Transacciones** | Mediator: coordinación central; Memento: deshacer      |
+
+---
+
+# Semana 14 — Observer + State + Visitor
+
+## 📌 Patrones implementados
+
+### Observer
+
+Define una dependencia **uno-a-muchos**: cuando el sujeto cambia de estado, todos sus observadores son notificados automáticamente.
+
+En el banco es el **bus de eventos** (`BusEventos`): al publicar un evento `TRANSACCION` se notifica a `Notificaciones`, `Auditoria`, `RiesgoAML` y `Fraude`; los oyentes se suscriben y retiran **en caliente**.
+
+### State
+
+Permite que un objeto cambie su **comportamiento cuando cambia su estado interno**.
+
+En el banco modela el **ciclo de vida de la cuenta**: `ACTIVA`, `EN_REVISION`, `BLOQUEADA` y `CERRADA`, con transiciones válidas y reglas por estado (p. ej. `EN_REVISION` solo admite depósitos).
+
+### Visitor
+
+Separa un **algoritmo de la estructura de objetos** sobre la que opera, mediante doble despacho.
+
+En el banco analiza la cartera (Composite de la Semana 8) con **tres visitantes**: `VisitanteImpuestos` (impuesto patrimonial), `VisitanteRiesgo` (riesgo consolidado) y `VisitanteInforme` (informe por niveles).
+
+---
+
+## 📂 Ubicación en el código
+
+**Observer — `observer.py`**
+
+| Elemento     | Implementación                                                       |
+| ------------ | --------------------------------------------------------------------- |
+| Sujeto       | `BusEventos` (observable, Singleton)                                  |
+| Observadores | `Notificaciones`, `Auditoria`, `RiesgoAML`, `Fraude`                   |
+| Eventos      | Publicación en caliente desde `/observador` y desde el mediator        |
+
+**State — `state.py`**
+
+| Elemento  | Implementación                                                          |
+| --------- | ------------------------------------------------------------------------ |
+| Estados   | `EstadoActiva`, `EstadoEnRevision`, `EstadoBloqueada`, `EstadoCerrada`    |
+| Contexto  | `CuentaEstado.transicionar()` con matriz de transiciones válidas          |
+| Regla     | El estado de la cuenta puede bloquear la operación desde el mediator      |
+
+**Visitor — `visitor.py`**
+
+| Elemento    | Implementación                                             |
+| ----------- | ------------------------------------------------------------ |
+| Visitante   | `VisitanteFinanciero` (interfaz del doble despacho)          |
+| Concretos   | `VisitanteImpuestos`, `VisitanteRiesgo`, `VisitanteInforme`  |
+| Elementos   | Componentes del Composite vía `aceptar()`                    |
+
+---
+
+## ⚙️ Funcionamiento dentro del sistema
+
+- **Observer**: `/observador` permite suscribir/quitar oyentes en caliente y ver el historial de eventos publicados.
+- **State**: `/cuentas` muestra el estado de cada cuenta y sus transiciones permitidas; el cambio rechaza transiciones inválidas.
+- **Visitor**: `/cartera` presenta el impuesto patrimonial, el riesgo y el informe consolidado generados por los tres visitantes sobre el mismo árbol.
+
+## 🖥️ Funcionalidades relacionadas
+
+| Página            | Uso del patrón                                            |
+| ----------------- | ------------------------------------------------------------ |
+| **Observador**    | Observer: bus de eventos con oyentes configurables          |
+| **Cuentas**       | State: ciclo de vida y transiciones de la cuenta            |
+| **Cartera**       | Visitor: análisis con múltiples visitantes                  |
+| **Transacciones** | State + Observer: bloqueo por estado y notificación         |
+
+---
+
+# Semana 15 — Command + Strategy + Template Method
+
+## 📌 Patrones implementados
+
+### Command
+
+Encapsula una **solicitud como objeto**, permitiendo parametrizar, encolar, registrar y deshacer operaciones.
+
+En el banco es la **cola de operaciones**: `ComandoDeposito`, `ComandoRetiro` y `ComandoTransferencia` se encolan y ejecutan en lote; el invoker `ColaComandos` deshace el último comando aprobado vía Memento (Semana 13).
+
+### Strategy
+
+Define una **familia de algoritmos intercambiables** seleccionables en tiempo de ejecución.
+
+En el banco personaliza la **tasa de crédito** según el score del buró y el riesgo AML: `TasaPrime`, `TasaEstandar` y `TasaRiesgoAlto`, seleccionadas por la fachada (Semana 9).
+
+### Template Method
+
+Define el **esqueleto de un algoritmo** en una operación de la superclase, dejando que las subclases redefinan pasos concretos.
+
+En el banco es el **cierre diario** (`ProcesoCierreDiario.ejecutar()`): la secuencia de pasos es fija; `CierreDiarioEstandar` y `CierreDiarioRegulatorio` cambian el reporte final y el hook de alertas.
+
+---
+
+## 📂 Ubicación en el código
+
+**Command — `command.py`**
+
+| Elemento  | Implementación                                                          |
+| --------- | ------------------------------------------------------------------------ |
+| Comando   | `ComandoBancario` (interfaz con `ejecutar()` y `deshacer()`)              |
+| Concretos | `ComandoDeposito`, `ComandoRetiro`, `ComandoTransferencia`                |
+| Invoker   | `ColaComandos` (encolar, ejecutar cola, deshacer último aprobado)         |
+
+**Strategy — `strategy.py`**
+
+| Elemento   | Implementación                                             |
+| ---------- | ------------------------------------------------------------ |
+| Estrategia | `EstrategiaTasa` (interfaz `calcular_tasa()`)                 |
+| Concretas  | `TasaPrime`, `TasaEstandar`, `TasaRiesgoAlto`                |
+| Selector   | `obtener_estrategia_tasa()` (usado por la Fachada, S9)        |
+
+**Template Method — `template_method.py`**
+
+| Elemento        | Implementación                                                        |
+| --------------- | ------------------------------------------------------------------------ |
+| Método plantilla| `ProcesoCierreDiario.ejecutar()` (secuencia fija de pasos)                 |
+| Concretos       | `CierreDiarioEstandar`, `CierreDiarioRegulatorio`                         |
+| Hook            | Paso opcional de alertas del cierre regulatorio                           |
+
+---
+
+## ⚙️ Funcionamiento dentro del sistema
+
+- **Command**: `/operaciones` encola operaciones, ejecuta la cola en lote y deshace el último comando aprobado.
+- **Strategy**: `/prestamos` personaliza la tasa en el paso 4 de la evaluación (score del buró × riesgo AML).
+- **Template Method**: `/cumplimiento` lanza el cierre diario ESTANDAR o REGULATORIO con la misma secuencia de pasos.
+
+## 🖥️ Funcionalidades relacionadas
+
+| Página          | Uso del patrón                                              |
+| --------------- | -------------------------------------------------------------- |
+| **Operaciones** | Command: cola con ejecución en lote y deshacer                  |
+| **Préstamos**   | Strategy: tasa personalizada según score y riesgo              |
+| **Cumplimiento**| Template Method: cierre diario estándar/regulatorio            |
+
+---
+
 # 🖥️ Módulos del sistema
 
 | Página                     | Ruta             | Quién puede acceder   | Función                                                    |
@@ -589,12 +814,14 @@ cada intento de acceso.
 | 📝 Registro                | `/registro`      | Público               | Registra clientes y realiza validaciones iniciales KYC/AML |
 | 📊 Dashboard               | `/`              | Usuarios autenticados | Muestra información general, alertas y movimientos         |
 | 👥 Clientes                | `/clientes`      | Usuarios autenticados | Permite consultar información financiera y nivel de riesgo |
-| 💳 Cuentas                 | `/cuentas`       | Usuarios autenticados | Crear y consultar cuentas bancarias (con beneficios)       |
-| 💸 Transacciones           | `/transacciones` | Usuarios autenticados | Depósitos, retiros y transferencias                        |
-| 🏦 Préstamos               | `/prestamos`     | Usuarios autenticados | Solicitud con evaluación integral (fachada)                |
+| 💳 Cuentas                 | `/cuentas`       | Usuarios autenticados | Crear y consultar cuentas (beneficios y estados)           |
+| 💸 Transacciones           | `/transacciones` | Usuarios autenticados | Depósitos, retiros, transferencias y deshacer              |
+| 🏦 Préstamos               | `/prestamos`     | Usuarios autenticados | Solicitud con evaluación integral (fachada + strategy)     |
 | 📈 Inversiones             | `/inversiones`   | Usuarios autenticados | Creación y consulta de inversiones                         |
-| 🌳 Cartera                 | `/cartera`       | Usuarios autenticados | Árbol de la cartera y patrimonio neto                      |
+| 🌳 Cartera                 | `/cartera`       | Usuarios autenticados | Árbol, patrimonio neto, impuestos y riesgo (visitor)       |
 | 📑 Reportes                | `/reportes`      | Usuarios autenticados | Reportes multiformato (tipo × formato)                     |
+| 🧾 Operaciones             | `/operaciones`   | Usuarios autenticados | Cola de comandos: encolar, ejecutar lote y deshacer        |
+| 📡 Observador              | `/observador`    | Usuarios autenticados | Bus de eventos: suscribir oyentes y publicar eventos       |
 | 🚨 Fraude                  | `/fraude`        | Usuarios autenticados | Consulta y revisión de alertas de fraude                   |
 | 📋 Cumplimiento            | `/cumplimiento`  | ADMIN                 | Gestión de KYC/AML y niveles de riesgo                     |
 | 👨‍💼 Panel administrativo | `/admin`         | ADMIN                 | Gestión de usuarios, roles y estados                       |
@@ -639,25 +866,35 @@ Puede:
 
 # 🧩 Relación entre patrones y funcionalidades
 
-| Semana   | Patrón           | Funcionalidad principal                                 |
-| -------- | ---------------- | ------------------------------------------------------- |
-| Semana 1 | Singleton        | Servicios globales, autenticación y detección de fraude |
-| Semana 2 | Factory Method   | Creación de diferentes tipos de cuentas                 |
-| Semana 3 | Abstract Factory | Gestión de operaciones por canales bancarios            |
-| Semana 4 | Builder          | Construcción paso a paso de préstamos e inversiones     |
-| Semana 7 | Adapter          | Buró de crédito externo traducido a la interfaz interna |
-| Semana 7 | Bridge           | Reportes multiformato (tipo de reporte × formato)       |
-| Semana 8 | Composite        | Cartera financiera en árbol con patrimonio neto         |
-| Semana 8 | Decorator        | Beneficios opcionales apilables a las cuentas           |
-| Semana 9 | Facade           | Ventanilla única del proceso de crédito                 |
-| Semana 10| Flyweight        | Ficha comercial compartida por producto financiero      |
-| Semana 10| Proxy            | Reporte crediticio con permisos, caché y auditoría      |
+| Semana    | Patrón           | Funcionalidad principal                                 |
+| --------- | ---------------- | ------------------------------------------------------- |
+| Semana 1  | Singleton        | Servicios globales, autenticación y detección de fraude |
+| Semana 2  | Factory Method   | Creación de diferentes tipos de cuentas                 |
+| Semana 3  | Abstract Factory | Gestión de operaciones por canales bancarios            |
+| Semana 4  | Builder          | Construcción paso a paso de préstamos e inversiones     |
+| Semana 7  | Adapter          | Buró de crédito externo traducido a la interfaz interna |
+| Semana 7  | Bridge           | Reportes multiformato (tipo de reporte × formato)       |
+| Semana 8  | Composite        | Cartera financiera en árbol con patrimonio neto         |
+| Semana 8  | Decorator        | Beneficios opcionales apilables a las cuentas           |
+| Semana 9  | Facade           | Ventanilla única del proceso de crédito                 |
+| Semana 10 | Flyweight        | Ficha comercial compartida por producto financiero      |
+| Semana 10 | Proxy            | Reporte crediticio con permisos, caché y auditoría      |
+| Semana 13 | Iterator         | Recorrido y paginación de cartera e historial           |
+| Semana 13 | Mediator         | Coordinación central de transacciones                   |
+| Semana 13 | Memento          | Deshacer operaciones con foto de saldo                  |
+| Semana 14 | Observer         | Bus de eventos con oyentes configurables                |
+| Semana 14 | State            | Ciclo de vida y transiciones de la cuenta               |
+| Semana 14 | Visitor          | Análisis de cartera (impuestos, riesgo, informe)        |
+| Semana 15 | Command          | Cola de operaciones con ejecución en lote y deshacer    |
+| Semana 15 | Strategy         | Tasa de crédito personalizada según score y riesgo      |
+| Semana 15 | Template Method  | Cierre diario estándar y regulatorio                    |
 
-Con las semanas 7-10 el proyecto reúne **11 patrones GoF:
-creacionales (4)** — Singleton, Factory Method, Abstract Factory, Builder —
-y **estructurales (7)** — Adapter, Bridge, Composite, Decorator, Facade,
-Flyweight y Proxy, superando el mínimo requerido de 8 patrones con al menos
-dos por categoría.
+Con los tres cortes el proyecto reúne **20 patrones GoF** —
+**creacionales (4)**: Singleton, Factory Method, Abstract Factory, Builder;
+**estructurales (7)**: Adapter, Bridge, Composite, Decorator, Facade,
+Flyweight, Proxy; y **de comportamiento (9)**: Iterator, Mediator, Memento,
+Observer, State, Visitor, Command, Strategy y Template Method — superando el
+mínimo requerido de 8 patrones con al menos dos por categoría.
 
 ---
 
@@ -679,12 +916,22 @@ Selecciona canal
 Abstract Factory crea la familia del canal
    │
    ▼
-Singleton FraudDetector analiza la operación
+Mediator coordina la operación (Semana 13)
+   │
+   ▼
+State valida el estado de la cuenta (Semana 14)
+   │
+   ▼
+Command entra a la cola y se ejecuta (Semana 15)
+   │
+   ▼
+Observer notifica a los oyentes (Semana 14)
    │
    ├── Operación válida
    │       │
    │       ▼
-   │   Se procesa y registra
+   │   Se procesa, registra y queda en el Memento
+   │       (disponible para deshacer)
    │
    └── Operación sospechosa
            │
@@ -724,6 +971,19 @@ proyecto/
 ├── flyweight.py            (S10: ficha comercial compartida)
 ├── proxy.py                (S10: reporte crediticio protegido)
 │
+├── iterator.py             (S13: recorrido de cartera y paginación)
+├── mediator.py             (S13: coordinador central de transacciones)
+├── memento.py              (S13: deshacer con foto de saldo)
+│
+├── observer.py             (S14: bus de eventos con oyentes)
+├── state.py                (S14: ciclo de vida de la cuenta)
+├── visitor.py              (S14: análisis de cartera)
+│
+├── command.py              (S15: cola de operaciones con undo)
+├── strategy.py             (S15: tasa de crédito personalizada)
+├── template_method.py      (S15: cierre diario del banco)
+│
+├── banco_service.py        (capa de servicio que orquesta los patrones)
 ├── app.py                  (rutas Flask que integran todo)
 ├── templates/              (vistas, incluidas cartera/reportes/reportes crediticios)
 └── README.md
@@ -748,6 +1008,15 @@ Cada patrón se incorpora para resolver una necesidad específica:
 * **Facade:** simplificar el proceso de crédito tras una sola llamada.
 * **Flyweight:** compartir la ficha comercial entre miles de productos.
 * **Proxy:** proteger, cachear y auditar el acceso al reporte crediticio.
+* **Iterator:** recorrer la cartera y el historial sin exponer su estructura.
+* **Mediator:** centralizar la coordinación de las transacciones.
+* **Memento:** guardar fotos de saldo para deshacer operaciones.
+* **Observer:** notificar a múltiples oyentes mediante un bus de eventos.
+* **State:** variar el comportamiento de la cuenta según su estado.
+* **Visitor:** aplicar múltiples análisis sobre la cartera sin acoplarse.
+* **Command:** encapsular operaciones para encolarlas, ejecutarlas y deshacerlas.
+* **Strategy:** intercambiar la política de tasa de crédito en caliente.
+* **Template Method:** fijar la secuencia del cierre diario variando pasos.
 
 De esta manera, los patrones no se implementan únicamente como ejemplos aislados, sino como parte del funcionamiento real del sistema.
 
@@ -774,6 +1043,10 @@ SEMANA 7 - ADAPTER / BRIDGE
 SEMANA 8 - COMPOSITE / DECORATOR
 SEMANA 9 - DECORATOR (PROFUNDIZACION) / FACADE
 SEMANA 10 - FLYWEIGHT / PROXY
+SEMANA 12 - PATRONES DE COMPORTAMIENTO (INTRODUCCION)
+SEMANA 13 - ITERATOR / MEDIATOR / MEMENTO
+SEMANA 14 - OBSERVER / STATE / VISITOR
+SEMANA 15 - COMMAND / STRATEGY / TEMPLATE METHOD
 ```
 
 ---
