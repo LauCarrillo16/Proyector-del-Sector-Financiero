@@ -15,6 +15,15 @@
   - SEMANA 8 (Composite) : cartera financiera de un cliente.
   - SEMANA 8 (Decorator) : beneficios apilables a las cuentas.
   - SEMANA 10 (Flyweight): ficha comercial compartida por producto.
+  - SEMANA 13 (Iterator) : recorrido del arbol de cartera.
+  - SEMANA 13 (Mediator) : coordinacion central de transacciones.
+  - SEMANA 13 (Memento)  : deshacer operaciones (via mediador).
+  - SEMANA 14 (Observer) : el mediador publica eventos en el bus.
+  - SEMANA 14 (State)    : ciclo de vida de la cuenta (bloqueos).
+  - SEMANA 14 (Visitor)  : analisis de la cartera (impuestos/riesgo).
+  - SEMANA 15 (Command)  : cola de operaciones con undo (en app.py).
+  - SEMANA 15 (Strategy) : tasa personalizada (en facade.py).
+  - SEMANA 15 (Template Method): cierre diario (en app.py).
 =================================================================
 """
 
@@ -23,7 +32,6 @@ from datetime import datetime
 from config_manager import config
 from database import Database
 from logger import logger
-from fraud_detector import detector_fraude
 from factory_method import obtener_fabrica
 from abstract_factory import obtener_fabrica_canal
 
@@ -31,6 +39,15 @@ from abstract_factory import obtener_fabrica_canal
 from decorator import armar_cuenta, CATALOGO_BENEFICIOS
 from flyweight import fabrica_flyweights
 from composite import construir_cartera
+
+# ---- SEMANA 13 (Iterator / Mediator / Memento) ----
+from iterator import IteradorCartera
+from mediator import mediador
+from memento import gestor_mementos
+
+# ---- SEMANA 14 (State / Visitor) ----
+from state import obtener_estado
+from visitor import VisitanteImpuestos, VisitanteRiesgo, VisitanteInforme
 
 
 class BancoService:
@@ -65,76 +82,54 @@ class BancoService:
     # ------------------------------------------------------------------
     # SEMANA 1 + SEMANA 3 - procesar una operacion (transaccion)
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # SEMANA 14 - STATE: la cuenta debe estar en un estado que
+    # permita la operacion (ACTIVA / EN_REVISION / BLOQUEADA / CERRADA).
+    # ------------------------------------------------------------------
+    def validar_estado_cuenta(self, fila_cuenta, tipo):
+        """Consulta al ESTADO de la cuenta (semana 14) si la operacion
+        procede. Devuelve (permitido, motivo)."""
+        estado = obtener_estado(fila_cuenta["estado_cuenta"])
+        return estado.permitir_transaccion(tipo)
+
+    # ------------------------------------------------------------------
+    # SEMANA 13 - MEDIATOR: coordinacion central de la operacion.
+    # SEMANA 1  + SEMANA 3: el mediador usa fraude y canales internamente.
+    # ------------------------------------------------------------------
     def procesar_transaccion(self, cuenta, tipo, monto, cuenta_destino, canal, cliente):
         """Proceso completo de una operacion multicanal en tiempo real.
 
         1) ABSTRACT FACTORY (semana 3): arma la familia de artefactos
            del canal elegido (operacion + notificacion + auditoria).
-        2) SINGLETON FraudDetector (semana 1): supervisa en tiempo real.
-        3) Persistencia usando componentes de la familia del canal.
+        2) MEDIATOR (semana 13): coordina MEMENTO (deshacer), FRAUDE
+           (semana 1), saldos, registro y el evento OBSERVER (semana 14).
         """
-        # ---- SEMANA 3: fabrica del canal elegido ----
+        # ---- SEMANA 3: familia de artefactos del canal elegido ----
         fabrica_canal = obtener_fabrica_canal(canal)
         operacion = fabrica_canal.crear_operacion(tipo, monto)
         notificacion = fabrica_canal.crear_notificacion()
         auditoria = fabrica_canal.crear_auditoria()
-        # ---------------------------------------------
 
         auditoria.registrar(operacion.describir())
 
-        # ---- SEMANA 1: motor de fraude (singleton) ----
-        decision, motivo, _nivel = detector_fraude.analizar(
-            cuenta, tipo, monto, cuenta_destino, cliente
+        # ---- SEMANA 13: el MEDIATOR coordina todo el flujo ----
+        resultado = mediador.coordinar_transaccion(
+            cuenta, tipo, monto, cuenta_destino, canal, cliente
         )
-        # -----------------------------------------------
-
-        if decision == "BLOQUEAR":
-            estado = "BLOQUEADA"
-            self._registrar_operacion(cuenta, tipo, monto, cuenta_destino, canal, estado)
-            mensaje = notificacion.enviar(f"Operacion BLOQUEADA: {motivo}")
-            return {"ok": False, "mensaje": mensaje, "motivo": motivo}
-
-        estado = "APROBADA"
-        # Ajuste de saldos según el tipo de operacion.
-        if tipo == "RETIRO":
-            self._ajustar_saldo(cuenta, -monto)
-        elif tipo == "DEPOSITO":
-            self._ajustar_saldo(cuenta, monto)
-        elif tipo == "TRANSFERENCIA":
-            self._ajustar_saldo(cuenta, -monto)
-            self._ajustar_saldo_destino(cuenta_destino, monto)
-
-        self._registrar_operacion(cuenta, tipo, monto, cuenta_destino, canal, estado)
-        logger.evento("TRANSACCION", f"{tipo} {monto:.2f} canal={canal} estado={estado}")
-        mensaje = notificacion.enviar(
-            f"Transaccion {tipo} de {monto:.2f} registrada con exito."
-        )
-        return {"ok": True, "mensaje": mensaje, "motivo": None}
+        # La notificacion del canal cierra el ciclo (semana 3).
+        resultado["mensaje"] = notificacion.enviar(resultado["mensaje"])
+        return resultado
 
     # ------------------------------------------------------------------
-    def _registrar_operacion(self, cuenta, tipo, monto, destino, canal, estado):
-        fecha = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        Database().ejecutar(
-            "INSERT INTO transacciones(cuenta_id, numero_cuenta, tipo, monto, cuenta_destino, canal, estado, fecha) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (cuenta["id"], cuenta["numero"], tipo, monto, destino, canal, estado, fecha),
-        )
+    # SEMANA 13 - MEMENTO: deshacer la ultima operacion de una cuenta
+    # (la ruta /transacciones lo invoca via accion=deshacer).
+    # ------------------------------------------------------------------
+    def deshacer_transaccion(self, numero_cuenta):
+        return mediador.deshacer_ultima(numero_cuenta)
 
-    def _ajustar_saldo(self, cuenta, delta):
-        if not isinstance(cuenta, dict):
-            cuenta = dict(cuenta)  # sqlite3.Row no permite asignacion
-        nuevo = cuenta["saldo"] + delta
-        Database().ejecutar(
-            "UPDATE cuentas SET saldo = ? WHERE id = ?", (nuevo, cuenta["id"])
-        )
-        cuenta["saldo"] = nuevo
-
-    def _ajustar_saldo_destino(self, numero_destino, monto):
-        destino = Database().consulta_una(
-            "SELECT * FROM cuentas WHERE numero = ?", (numero_destino,)
-        )
-        if destino:
-            self._ajustar_saldo(destino, monto)
+    def mementos_pendientes(self):
+        """Mementos disponibles por cuenta (informacion para la vista)."""
+        return gestor_mementos.pendientes()
 
     # ------------------------------------------------------------------
     # Consultas para la interfaz grafica
@@ -239,6 +234,7 @@ class BancoService:
     # ------------------------------------------------------------------
     # SEMANA 8 (Decorator) + SEMANA 10 (Flyweight): vista de cuentas
     # con beneficios reconstruidos y ficha comercial compartida.
+    # SEMANA 14 (State): estado de ciclo de vida y transiciones validas.
     # ------------------------------------------------------------------
     def cuentas_con_detalles(self, cliente_id=None):
         cuentas = self.listar_cuentas(cliente_id=cliente_id)
@@ -247,26 +243,43 @@ class BancoService:
             codigos = (cta["beneficios"] or "").split(",") if cta["beneficios"] else []
             cuenta_decorada = armar_cuenta(cta["tipo"], cta["saldo"], codigos)
             flyweight = fabrica_flyweights.obtener("CUENTA", cta["tipo"])
+            estado = obtener_estado(cta["estado_cuenta"])
             detalle.append({
                 "fila": cta,
                 "codigos": codigos,
                 "descripcion": cuenta_decorada.descripcion(),
                 "cuota_mensual": cuenta_decorada.costo_mensual(),
                 "ficha_comercial": flyweight.mostrar(),
+                "estado": estado.nombre,                      # SEMANA 14 - STATE
+                "transiciones": estado.transiciones(),        # transiciones validas
             })
         return detalle
 
     # ------------------------------------------------------------------
-    # SEMANA 8 - Composite: cartera financiera (arbol de productos).
+    # SEMANA 13 - Iterator: recorrido del arbol de cartera (Composite
+    # de la semana 8) SIN recursion: la vista solo avanza el iterador.
     # ------------------------------------------------------------------
     def cartera(self, cliente_id=None):
-        """Devuelve (raiz, filas_resumen, patrimonio_netos).
+        """Devuelve (raiz, filas_resumen) usando el ITERATOR.
 
         cliente_id None (ADMIN) -> CarteraGlobal con una cartera por cliente.
         """
         raiz = construir_cartera(cliente_id)
-        resumen = raiz.resumen()
-        return raiz, resumen
+        filas = IteradorCartera(raiz).recorrer()
+        return raiz, filas
+
+    # ------------------------------------------------------------------
+    # SEMANA 14 - Visitor: analisis de la cartera sin tocar las clases
+    # del Composite (impuestos, riesgo, informe consolidado).
+    # ------------------------------------------------------------------
+    def analisis_cartera(self, cliente_id=None):
+        """Corre los tres visitantes sobre el arbol de la cartera."""
+        raiz = construir_cartera(cliente_id)
+        resultados = []
+        for visitante in (VisitanteImpuestos(), VisitanteRiesgo(), VisitanteInforme()):
+            raiz.aceptar(visitante)
+            resultados.append(visitante.resultado())
+        return resultados
 
     # ------------------------------------------------------------------
     # SEMANA 10 - Flyweight: estadisticas de reuso de fichas.

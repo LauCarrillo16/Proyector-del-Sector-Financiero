@@ -7,7 +7,9 @@
   Abre nuevas cuentas bancarias de tipo Ahorro, Corriente o de Inversión. El sistema
   genera automáticamente el número de cuenta, registra el canal de apertura y permite
   añadir <strong>beneficios opcionales</strong> (seguro, cashback, sin comisiones, atención
-  prioritaria) que se aplican sobre la cuenta sin cambiar su tipo base.
+  prioritaria) que se aplican sobre la cuenta sin cambiar su tipo base. Cada cuenta
+  además tiene un <strong>estado</strong> del ciclo de vida (semana 14 - STATE) que
+  controla qué operaciones admite y hacia qué estados puede transicionar.
 </p>
 
 <div class="grid-dos">
@@ -55,7 +57,7 @@
   <div class="panel">
     <h2>Cuentas registradas</h2>
     <table class="tabla">
-      <tr><th>Numero</th><th>Tipo</th><th>Cliente</th><th>Saldo</th><th>Canal</th><th>Beneficios</th><th>Cuota mensual</th></tr>
+      <tr><th>Numero</th><th>Tipo</th><th>Cliente</th><th>Saldo</th><th>Canal</th><th>Beneficios</th><th>Cuota mensual</th><th>Estado</th></tr>
       {% for d in cuentas %}
         {% set cta = d.fila %}
         <tr>
@@ -68,6 +70,19 @@
             {% if d.codigos %}{{ d.codigos|join(', ') }}{% else %}&mdash;{% endif %}
           </td>
           <td>{{ "%.2f"|format(d.cuota_mensual) }}</td>
+          <td>
+            <span class="nivel nivel-{{ 'BAJO' if d.estado == 'ACTIVA' else ('MEDIO' if d.estado == 'EN_REVISION' else 'ALTO') }}">{{ d.estado }}</span>
+            {% if d.transiciones %}
+              <form method="post" action="{{ url_for('cambiar_estado_cuenta', cuenta_id=cta.id) }}" class="form-inline">
+                <select name="estado" required>
+                  {% for t in d.transiciones %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+                </select>
+                <button type="submit">Cambiar</button>
+              </form>
+            {% else %}
+              <small>Sin transiciones (terminal)</small>
+            {% endif %}
+          </td>
         </tr>
       {% endfor %}
     </table>

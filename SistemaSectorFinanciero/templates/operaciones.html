@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block titulo %}Operaciones (Command){% endblock %}
+{% block contenido %}
+
+<h1>Cola de operaciones</h1>
+<p class="intro">
+  Aquí las operaciones son <strong>COMANDOS</strong> (semana 15): se <em>encolan</em>,
+  se ejecutan en lote en orden y el último comando aprobado se puede <em>deshacer</em>.
+  Cada comando valida el negocio, usa el <strong>MEDIADOR</strong> (semana 13) como
+  receptor — que guarda un <strong>MEMENTO</strong> del saldo antes de mover dinero —
+  y publica el evento en el bus <strong>OBSERVER</strong> (semana 14).
+</p>
+
+<div class="grid-dos">
+  <div class="panel">
+    <h2>Encolar operacion</h2>
+    <form method="post">
+      <input type="hidden" name="accion" value="encolar">
+      <label>Cuenta origen
+        <select name="numero_cuenta" required>
+          {% for cta in cuentas %}
+            <option value="{{ cta.numero }}">{{ cta.numero }} ({{ cta.tipo }}) — saldo {{ "%.2f"|format(cta.saldo) }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Tipo
+        <select name="tipo">
+          {% for t in tipos %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Monto <input type="number" step="0.01" name="monto" required></label>
+      <label>Cuenta destino (solo transferencias) <input name="cuenta_destino"></label>
+      <button type="submit">Encolar comando</button>
+    </form>
+
+    <h2>Ejecutar cola</h2>
+    <form method="post" class="form-inline">
+      <input type="hidden" name="accion" value="ejecutar">
+      <button type="submit">Ejecutar cola completa</button>
+    </form>
+    <form method="post" class="form-inline">
+      <input type="hidden" name="accion" value="deshacer">
+      <button type="submit">Deshacer ultimo comando aprobado</button>
+    </form>
+  </div>
+
+  <div class="panel">
+    <h2>Cola pendiente ({{ pendientes|length }})</h2>
+    {% if pendientes %}
+      <table class="tabla">
+        <tr><th>Orden</th><th>Comando</th></tr>
+        {% for descripcion, tipo in pendientes %}
+          <tr><td>{{ loop.index }}</td><td>{{ descripcion }}</td></tr>
+        {% endfor %}
+      </table>
+    {% else %}
+      <p class="intro">No hay comandos en espera.</p>
+    {% endif %}
+
+    <h2>Historial de ejecucion</h2>
+    {% if ejecutados %}
+      <table class="tabla">
+        <tr><th>Comando</th><th>Resultado</th></tr>
+        {% for descripcion, ok, mensaje in ejecutados %}
+          <tr>
+            <td>{{ descripcion }}</td>
+            <td><span class="nivel nivel-{{ 'BAJO' if ok else 'ALTO' }}">{{ mensaje }}</span></td>
+          </tr>
+        {% endfor %}
+      </table>
+    {% else %}
+      <p class="intro">Todavia no se ha ejecutado la cola.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

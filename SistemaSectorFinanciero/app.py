@@ -19,6 +19,18 @@
   - Semana 10 (Proxy)     : reporte crediticio protegido (ruta
                             /clientes/reporte/<id>).
 
+  PATRONES DE COMPORTAMIENTO:
+  - Semana 13 (Iterator)  : recorrido de la cartera (ruta /cartera).
+  - Semana 13 (Mediator)  : coordinacion de transacciones (via
+                            banco_service -> MediadorBancario).
+  - Semana 13 (Memento)   : deshacer transaccion (ruta /transacciones).
+  - Semana 14 (Observer)  : bus de eventos (ruta /observador).
+  - Semana 14 (State)     : ciclo de vida de la cuenta (ruta /cuentas).
+  - Semana 14 (Visitor)   : analisis de cartera (ruta /cartera).
+  - Semana 15 (Command)   : cola de operaciones (ruta /operaciones).
+  - Semana 15 (Strategy)  : tasa de credito (en facade.py -> /prestamos).
+  - Semana 15 (Template Method): cierre diario (ruta /cumplimiento).
+
  ROLES:
   - ADMIN  : administra el sistema y los usuarios / ve todo.
   - CLIENTE: entra con su usuario y solo ve y opera SU cartera.
@@ -50,6 +62,13 @@ from builders import (
 from bridge import obtener_reporte, TIPOS_REPORTE, FORMATOS
 from facade import FachadaCredito
 from proxy import proxy_reportes
+
+# ---- SEMANA 13 (Iterator / Mediator / Memento) ----
+from iterator import IteradorTransacciones
+from observer import bus, OBSERVADORES_DISPONIBLES
+from state import transicionar
+from command import cola_comandos, armar_comando
+from template_method import CierreDiarioEstandar, CierreDiarioRegulatorio
 
 # La fachada es unica para todo el proceso de credito.
 fachada_credito = FachadaCredito()
@@ -195,16 +214,20 @@ def reporte_crediticio(cliente_id):
 
 
 # =================================================================
-# SEMANA 8 - CARTERA -> COMPOSITE (arbol de productos por cliente)
+# SEMANA 8  - CARTERA -> COMPOSITE (arbol de productos por cliente)
+# SEMANA 13 - ITERATOR  -> recorrido del arbol sin recursion
+# SEMANA 14 - VISITOR   -> impuestos, riesgo e informe consolidado
 # =================================================================
 @app.route("/cartera")
 @login_requerido()
 def cartera():
     raiz, filas = banco_service.cartera(cliente_id=ambito_cliente())
+    analisis = banco_service.analisis_cartera(cliente_id=ambito_cliente())
     return render_template(
         "cartera.html",
         raiz=raiz,
-        filas=filas,          # [(nivel, nombre, valor), ...] recorrido recursivo
+        filas=filas,          # [(nivel, nombre, valor), ...] via ITERATOR
+        analisis=analisis,    # resultados de los tres VISITOR
         neto=raiz.valor(),
     )
 
@@ -233,14 +256,25 @@ def reportes():
 
 # =================================================================
 # CUMPLIMIENTO (panel regulatorio KYC/AML, solo administradores)
+# SEMANA 15 - TEMPLATE METHOD: el cierre diario fija la secuencia
+# de pasos; cada variante (estandar/regulatoria) personaliza pasos.
 # =================================================================
 @app.route("/cumplimiento", methods=["GET", "POST"])
 @login_requerido(rol="ADMIN")
 def cumplimiento():
-    """Panel de cumplimiento regulatorio (KYC / AML)."""
+    """Panel de cumplimiento regulatorio (KYC / AML + cierre diario)."""
     if request.method == "POST":
-        servicio_cumplimiento.recalcular_clientes()
-        flash("Riesgo AML recalculado para todos los clientes", "ok")
+        if request.form.get("accion") == "cierre":
+            variante = request.form.get("variante", "ESTANDAR")
+            proceso = CierreDiarioRegulatorio() if variante == "REGULATORIO" else CierreDiarioEstandar()
+            # [SEMANA 15 - TEMPLATE METHOD] `ejecutar()` fija el esqueleto:
+            # prerequisitos -> riesgo -> conciliacion -> reporte (hook) -> notificar.
+            pasos = proceso.ejecutar()
+            for paso, estado, detalle in pasos:
+                flash(f"{proceso.nombre} | {paso} - {estado}: {detalle}", "ok")
+        else:
+            servicio_cumplimiento.recalcular_clientes()
+            flash("Riesgo AML recalculado para todos los clientes", "ok")
         return redirect(url_for("cumplimiento"))
     return render_template(
         "cumplimiento.html", clientes=banco_service.listar_clientes()
@@ -331,13 +365,144 @@ def cuentas():
     )
 
 
+# -----------------------------------------------------------------
+# SEMANA 14 - STATE: transicion de estado de una cuenta. El objeto
+# estado actual valida si el cambio es permitido; si no lo es, se
+# rechaza sin tocar la base de datos.
+# -----------------------------------------------------------------
+@app.route("/cuentas/<int:cuenta_id>/estado", methods=["POST"])
+@login_requerido()
+def cambiar_estado_cuenta(cuenta_id):
+    nuevo = request.form.get("estado")
+    cuenta = Database().consulta_una("SELECT * FROM cuentas WHERE id = ?", (cuenta_id,))
+    if cuenta is None:
+        flash("Cuenta inexistente.", "error")
+        return redirect(url_for("cuentas"))
+    # Aislamiento: un CLIENTE solo gestiona sus propias cuentas.
+    if ambito_cliente() and cuenta["cliente_id"] != ambito_cliente():
+        flash("Solo puedes gestionar tus propias cuentas.", "error")
+        return redirect(url_for("cuentas"))
+    try:
+        anterior = transicionar(cuenta_id, nuevo)
+        flash(f"Cuenta {cuenta['numero']}: {anterior} -> {nuevo}.", "ok")
+    except ValueError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("cuentas"))
+
+
+# =================================================================
+# SEMANA 15 - COMMAND: cola de operaciones con ejecucion en lote
+# y deshacer (los comandos usan el MEMENTO de la semana 13 y el
+# MEDIATOR de la semana 13 como receptor).
+# =================================================================
+@app.route("/operaciones", methods=["GET", "POST"])
+@login_requerido()
+def operaciones():
+    if request.method == "POST":
+        accion = request.form.get("accion", "encolar")
+        if accion == "encolar":
+            numero = request.form.get("numero_cuenta")
+            cuenta = Database().consulta_una(
+                "SELECT * FROM cuentas WHERE numero = ?", (numero,)
+            )
+            if cuenta is None or (
+                ambito_cliente() and cuenta["cliente_id"] != ambito_cliente()
+            ):
+                flash("Cuenta origen invalida.", "error")
+                return redirect(url_for("operaciones"))
+            tipo = request.form.get("tipo")
+            monto = float(request.form.get("monto") or 0)
+            destino = request.form.get("cuenta_destino", "").strip() or None
+            comando = armar_comando(tipo, cuenta, monto, destino)
+            cola_comandos.encolar(comando)
+            flash(f"Comando encolado: {comando.descripcion()}", "ok")
+        elif accion == "ejecutar":
+            resultados = cola_comandos.ejecutar_cola()
+            if not resultados:
+                flash("La cola esta vacia: encola comandos primero.", "error")
+            for comando, ok, mensaje in resultados:
+                flash(
+                    f"{'OK' if ok else 'FALLO'} -> {mensaje}",
+                    "ok" if ok else "error",
+                )
+        elif accion == "deshacer":
+            comando = cola_comandos.deshacer_ultimo()
+            if comando:
+                flash(f"Comando deshecho: {comando.descripcion()}", "ok")
+            else:
+                flash("No hay comandos aprobados para deshacer.", "error")
+        return redirect(url_for("operaciones"))
+
+    return render_template(
+        "operaciones.html",
+        cuentas=banco_service.listar_cuentas(cliente_id=ambito_cliente()),
+        tipos=["DEPOSITO", "RETIRO", "TRANSFERENCIA"],
+        pendientes=cola_comandos.pendientes(),
+        ejecutados=cola_comandos.ejecutados(),
+    )
+
+
+# =================================================================
+# SEMANA 14 - OBSERVER: panel del bus de eventos. Permite suscribir
+# y quitar oyentes en caliente y revisa el historial de eventos.
+# =================================================================
+@app.route("/observador", methods=["GET", "POST"])
+@login_requerido()
+def observador():
+    if request.method == "POST":
+        nombre = request.form.get("nombre")
+        evento = request.form.get("evento", "TRANSACCION")
+        observador_obj = OBSERVADORES_DISPONIBLES.get(nombre)
+        if observador_obj is None:
+            flash("Observador desconocido.", "error")
+            return redirect(url_for("observador"))
+        if request.form.get("accion") == "suscribir":
+            bus.suscribir(evento, observador_obj)
+            flash(f"{nombre} suscrito al evento {evento}.", "ok")
+        else:
+            if bus.quitar(evento, observador_obj):
+                flash(f"{nombre} dejara de escuchar {evento}.", "ok")
+            else:
+                flash(f"{nombre} no estaba suscrito a {evento}.", "error")
+        return redirect(url_for("observador"))
+
+    # Suscripciones activas por observador, para la vista.
+    detalle = {
+        nombre: bus.suscriptores("TRANSACCION")
+        for nombre in OBSERVADORES_DISPONIBLES
+    }
+    return render_template(
+        "observador.html",
+        nombres=list(OBSERVADORES_DISPONIBLES.keys()),
+        detalle=detalle,
+        eventos=bus.eventos(30),
+    )
+
+
 # =================================================================
 # TRANSACCIONES -> SEMANA 1 (fraude) + SEMANA 3 (abstract factory)
+#                  SEMANA 13 (mediator + memento: deshacer)
+#                  SEMANA 14 (state: estados de la cuenta)
 # =================================================================
 @app.route("/transacciones", methods=["GET", "POST"])
 @login_requerido()
 def transacciones():
     if request.method == "POST":
+        accion = request.form.get("accion", "operar")
+
+        # ---- SEMANA 13 - MEMENTO: deshacer la ultima operacion ----
+        if accion == "deshacer":
+            numero = request.form.get("numero_cuenta")
+            memento = banco_service.deshacer_transaccion(numero)
+            if memento:
+                flash(
+                    f"Operacion revertida: {numero} vuelve a saldo "
+                    f"{memento.saldo:.2f} {config.moneda()}.", "ok"
+                )
+            else:
+                flash(f"No hay operaciones para deshacer en {numero}.", "error")
+            return redirect(url_for("transacciones"))
+
         numero_cuenta = request.form.get("numero_cuenta")
         tipo = request.form.get("tipo")
         monto = float(request.form.get("monto") or 0)
@@ -356,6 +521,12 @@ def transacciones():
             flash("Solo puedes operar con tus propias cuentas.", "error")
             return redirect(url_for("transacciones"))
 
+        # ---- SEMANA 14 - STATE: el estado de la cuenta decide ----
+        permitido, motivo_estado = banco_service.validar_estado_cuenta(cuenta, tipo)
+        if not permitido:
+            flash(f"Operacion rechazada: {motivo_estado}", "error")
+            return redirect(url_for("transacciones"))
+
         cliente = Database().consulta_una(
             "SELECT * FROM clientes WHERE id = ?", (cuenta["cliente_id"],)
         )
@@ -363,9 +534,9 @@ def transacciones():
             flash("Las transferencias necesitan una cuenta destino", "error")
             return redirect(url_for("transacciones"))
 
-        # [SEMANA 1 + SEMANA 3] El servicio central:
-        #   - usa el Singleton FraudDetector para supervisar en tiempo real.
-        #   - usa el Abstract Factory del canal para armar la familia de objetos.
+        # [SEMANA 1 + SEMANA 3 + SEMANA 13] El servicio central delega
+        # en el MEDIATOR, que coordina fraude (semana 1), memento y
+        # publica el evento al bus OBSERVER (semana 14).
         resultado = banco_service.procesar_transaccion(
             cuenta, tipo, monto, cuenta_destino or "-", canal, cliente
         )
@@ -375,12 +546,31 @@ def transacciones():
         )
         return redirect(url_for("transacciones"))
 
+    mementos = banco_service.mementos_pendientes()   # SEMANA 13 - MEMENTO
+    if ambito_cliente():
+        propias = {
+            c["numero"] for c in banco_service.listar_cuentas(cliente_id=ambito_cliente())
+        }
+        mementos = {n: q for n, q in mementos.items() if n in propias}
+    # SEMANA 13 - ITERATOR: la lista de transacciones se recorre con
+    # un iterador que filtra por tipo y pagina los resultados.
+    filas = banco_service.listar_transacciones(cliente_id=ambito_cliente())
+    iterador = IteradorTransacciones(
+        filas,
+        pagina=int(request.args.get("pagina", 1) or 1),
+        por_pagina=8,
+        tipo=request.args.get("tipo") or None,
+    )
     return render_template(
         "transacciones.html",
-        transacciones=banco_service.listar_transacciones(cliente_id=ambito_cliente()),
+        transacciones=iterador.pagina(),
+        pagina=iterador.pagina_actual,
+        total_paginas=iterador.total_paginas(),
+        filtro=iterador.filtro_actual,
         cuentas=banco_service.listar_cuentas(cliente_id=ambito_cliente()),
         tipos=["DEPOSITO", "RETIRO", "TRANSFERENCIA"],
         canales=config.canales(),
+        mementos=mementos,
     )
 
 

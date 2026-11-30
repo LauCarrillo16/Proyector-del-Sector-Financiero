@@ -245,3 +245,12 @@ def obtener_fabrica_canal(canal):
     if clase is None:
         raise ValueError(f"Canal desconocido: {canal}")
     return clase()
+
+
+
+
+
+
+
+
+    

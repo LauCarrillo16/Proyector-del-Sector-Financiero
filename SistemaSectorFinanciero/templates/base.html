@@ -40,6 +40,8 @@
       <a href="{{ url_for('cartera') }}">Cartera</a>
       <a href="{{ url_for('reportes') }}">Reportes</a>
       <a href="{{ url_for('fraude') }}">Fraude</a>
+      <a href="{{ url_for('operaciones') }}">Operaciones</a>
+      <a href="{{ url_for('observador') }}">Observador</a>
       {% if session.get('rol') == 'ADMIN' %}
         <a href="{{ url_for('cumplimiento') }}">Cumplimiento</a>
         <a href="{{ url_for('panel_admin') }}">Panel admin</a>

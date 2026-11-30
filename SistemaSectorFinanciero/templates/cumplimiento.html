@@ -7,12 +7,34 @@
   Políticas de cumplimiento: <strong>KYC</strong> evalúa la identidad del cliente al momento
   de registrarlo. <strong>AML</strong> calcula el riesgo (BAJO / MEDIO / ALTO) según los
   movimientos y el nivel de verificación. El servicio es central y se aplica igual en todos
-  los canales.
+  los canales. El <strong>cierre diario</strong> (semana 15 - TEMPLATE METHOD) ejecuta siempre
+  la misma secuencia de pasos; cada variante personaliza cómo se genera el reporte.
 </p>
 
-<form method="post" class="form-inline">
-  <button type="submit">Recalcular riesgo AML de todos los clientes</button>
-</form>
+<div class="grid-dos">
+  <div class="panel">
+    <h2>Cierre diario (Template Method)</h2>
+    <p class="intro">La secuencia es fija: prerequisitos &rarr; riesgo AML &rarr;
+    conciliación &rarr; reporte &rarr; hook opcional &rarr; notificación.</p>
+    <form method="post" class="form-inline">
+      <input type="hidden" name="accion" value="cierre">
+      <label>Variante
+        <select name="variante">
+          <option value="ESTANDAR">Cierre ESTANDAR (saldos)</option>
+          <option value="REGULATORIO">Cierre REGULATORIO (AML + hook de alertas)</option>
+        </select>
+      </label>
+      <button type="submit">Ejecutar cierre diario</button>
+    </form>
+  </div>
+
+  <div class="panel">
+    <h2>Riesgo AML</h2>
+    <form method="post" class="form-inline">
+      <button type="submit">Recalcular riesgo AML de todos los clientes</button>
+    </form>
+  </div>
+</div>
 
 <table class="tabla">
   <tr><th>Nombre</th><th>Identificacion</th><th>Ocupacion</th><th>KYC</th><th>Riesgo AML</th></tr>

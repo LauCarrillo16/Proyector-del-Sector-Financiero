@@ -18,9 +18,13 @@
    - Subsistemas: ServicioCumplimiento, adapter (ProveedorScoring),
                   FraudDetector, PrestamoBuilder/Director.
 
- ==== LUGAR DONDE SE TRABAJA EL PATRON (SEMANA 9) ====
- - Ruta /prestamos (app.py): la solicitud entra por la fachada y
-   la vista muestra cada paso de la evaluacion.
+  ==== LUGAR DONDE SE TRABAJA EL PATRON (SEMANA 9) ====
+  - Ruta /prestamos (app.py): la solicitud entra por la fachada y
+    la vista muestra cada paso de la evaluacion.
+
+  SEMANA 15 - STRATEGY: en el paso 4 la tasa prefabricada del
+  Builder (semana 4) se personaliza con la estrategia de tasa
+  elegida segun el score y el riesgo del cliente.
 =================================================================
 """
 
@@ -30,6 +34,7 @@ from builders import PrestamoBuilder, PrestamoDirector
 from kyc_aml_service import servicio_cumplimiento
 from fraud_detector import detector_fraude
 from adapter import obtener_proveedor
+from strategy import obtener_estrategia_tasa   # SEMANA 15 - STRATEGY
 
 
 class FachadaCredito:
@@ -82,11 +87,7 @@ class FachadaCredito:
             f"Riesgo AML del cliente: {cliente['aml_riesgo']}",
         ))
 
-        # ---------- Subsistema 4: capacidad de pago ----------
-        saldo_total = Database().consulta_una(
-            "SELECT COALESCE(SUM(saldo),0) AS t FROM cuentas WHERE cliente_id = ?",
-            (cliente_id,),
-        )["t"]
+        # ---------- Subsistema 4: tasa con STRATEGY (SEMANA 15) ----------
         builder = PrestamoBuilder()
         director = PrestamoDirector()
         if tipo == "PERSONAL":
@@ -95,7 +96,22 @@ class FachadaCredito:
             director.prestamo_hipotecario(builder, cliente_id, monto, plazo)
         else:
             director.prestamo_vehicular(builder, cliente_id, monto, plazo)
+
+        # [SEMANA 15 - STRATEGY] La tasa prefabricada del Director se
+        # personaliza con la estrategia elegida por score / riesgo.
         prestamo = builder.construir()
+        estrategia = obtener_estrategia_tasa(cliente, scoring)
+        prestamo.tasa = estrategia.ajustar(prestamo.tasa)
+        pasos.append((
+            "4. Tasa (STRATEGY)", "OK",
+            f"Politica {estrategia.nombre} -> tasa {prestamo.tasa:.2%}",
+        ))
+
+        # ---------- Subsistema 5: capacidad de pago ----------
+        saldo_total = Database().consulta_una(
+            "SELECT COALESCE(SUM(saldo),0) AS t FROM cuentas WHERE cliente_id = ?",
+            (cliente_id,),
+        )["t"]
         cuota = prestamo.calcular_cuota()
         # Regla simple de banco: la cuota no debe superar el 50% de los
         # saldos propios del cliente.
@@ -105,14 +121,14 @@ class FachadaCredito:
                 f"Cuota {cuota:.2f} excede el 50% de sus saldos ({saldo_total:.2f})",
             )
         pasos.append((
-            "4. Capacidad de pago", "OK",
+            "5. Capacidad de pago", "OK",
             f"Cuota {cuota:.2f} frente a saldos {saldo_total:.2f}",
         ))
 
         # ---------- Todo OK: se registra el prestamo (SEMANA 4 BUILDER) ----------
         cuota_registrada = prestamo.registrar()
         pasos.append((
-            "5. Formalizacion", "OK",
+            "6. Formalizacion", "OK",
             f"Prestamo {tipo} registrado; cuota mensual {cuota_registrada:.2f}",
         ))
         logger.evento("FACADE-CREDITO", f"APROBADO {tipo} monto={monto:.2f} cliente={cliente_id}")

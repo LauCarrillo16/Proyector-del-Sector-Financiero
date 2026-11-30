@@ -5,8 +5,9 @@
 <h1>Cartera financiera</h1>
 <p class="intro">
   Vista unificada de los productos: cuentas (activos), inversiones (activos estimados)
-  y préstamos (pasivos). Los totales se calculan de forma recursiva sobre toda la
-  jerarquía, sin importar cuántos niveles tenga la cartera.
+  y préstamos (pasivos). El recorrido del árbol se hace con un <strong>ITERADOR</strong>
+  (semana 13) y los análisis se aplican con <strong>VISITANTES</strong> (semana 14)
+  sobre la misma estructura del <strong>COMPOSITE</strong> (semana 8).
 </p>
 
 <div class="grid-dos">
@@ -24,6 +25,8 @@
         </tr>
       {% endfor %}
     </table>
+    <p><small>Recorrido en preorden generado por <strong>IteradorCartera</strong> (semana 13),
+    con pila explícita, sin recursion en la plantilla.</small></p>
   </div>
 
   <div class="panel">
@@ -36,6 +39,28 @@
         dentro de la misma jerarquía.
       </p>
     {% endif %}
+
+    <h2>Analisis con visitantes</h2>
+    <table class="tabla">
+      <tr><th>Analisis</th><th>Detalle</th><th>Valor</th></tr>
+      {% for r in analisis %}
+        <tr>
+          <td><strong>{{ r.titulo }}</strong></td>
+          <td>{{ r.detalle }}</td>
+          <td>{{ "%.2f"|format(r.valor or 0) }} {{ config.moneda() }}</td>
+        </tr>
+      {% endfor %}
+    </table>
+    {% for r in analisis %}
+      {% if r.filas is defined %}
+        <table class="tabla">
+          <tr><th>Producto</th><th>Cantidad</th><th>Valor total</th></tr>
+          {% for tipo, cantidad, total in r.filas %}
+            <tr><td>{{ tipo }}</td><td>{{ cantidad }}</td><td>{{ "%.2f"|format(total) }}</td></tr>
+          {% endfor %}
+        </table>
+      {% endif %}
+    {% endfor %}
   </div>
 </div>
 

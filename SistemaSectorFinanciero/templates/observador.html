@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block titulo %}Observador (Observer){% endblock %}
+{% block contenido %}
+
+<h1>Bus de eventos (Observer)</h1>
+<p class="intro">
+  Cuando se procesa una transaccion, el <strong>MEDIADOR</strong> (semana 13) publica
+  el evento <code>TRANSACCION</code> en el bus y todos los <strong>OBSERVADORES</strong>
+  suscritos (semana 14) reaccionan: notificaciones, auditoria, recalcular riesgo AML y
+  contador de fraude. Aqui puedes suscribir y quitar oyentes <strong>en caliente</strong>.
+</p>
+
+<div class="grid-dos">
+  <div class="panel">
+    <h2>Suscriptores del evento TRANSACCION</h2>
+    <table class="tabla">
+      <tr><th>Observador</th><th>Suscripciones activas</th><th>Gestionar</th></tr>
+      {% for nombre in nombres %}
+        <tr>
+          <td><strong>{{ nombre }}</strong></td>
+          <td>{{ detalle[nombre]|length }} suscripcion(es)</td>
+          <td>
+            <form method="post" class="form-inline">
+              <input type="hidden" name="nombre" value="{{ nombre }}">
+              <input type="hidden" name="evento" value="TRANSACCION">
+              <button type="submit" name="accion" value="suscribir">Suscribir</button>
+              <button type="submit" name="accion" value="quitar">Quitar</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Historial de eventos del bus</h2>
+    {% if eventos %}
+      <table class="tabla">
+        <tr><th>Fecha</th><th>Evento</th><th>Datos</th></tr>
+        {% for e in eventos %}
+          <tr>
+            <td>{{ e.fecha }}</td>
+            <td><strong>{{ e.evento }}</strong></td>
+            <td><small>{{ e.datos }}</small></td>
+          </tr>
+        {% endfor %}
+      </table>
+    {% else %}
+      <p class="intro">Todavia no hay eventos publicados. Procesa una transaccion
+      o ejecuta la cola de operaciones y vuelve aqui.</p>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}

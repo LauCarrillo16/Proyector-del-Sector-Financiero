@@ -161,6 +161,27 @@ class Database(metaclass=SingletonMeta):
         except Exception:
             pass  # la columna ya existe en bases creadas antes
 
+        # SEMANA 14 - OBSERVER: bitacora de auditoria del ObservadorAuditoria.
+        self.ejecutar("""
+            CREATE TABLE IF NOT EXISTS bitacora_auditoria (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                evento        TEXT,
+                numero_cuenta TEXT,
+                tipo          TEXT,
+                monto         REAL,
+                detalle       TEXT,
+                fecha         TEXT
+            )
+        """)
+
+        # SEMANA 14 - STATE: estado del ciclo de vida de la cuenta
+        # (ACTIVA, EN_REVISION, BLOQUEADA, CERRADA). Cada fila ya
+        # existente hereda el valor por defecto ACTIVA.
+        try:
+            self.ejecutar("ALTER TABLE cuentas ADD COLUMN estado_cuenta TEXT DEFAULT 'ACTIVA'")
+        except Exception:
+            pass  # la columna ya existe en bases creadas antes
+
     # ------------------------------------------------------------------
     def _sembrar_iniciales(self):
         """Datos de ejemplo para que la app funcione desde el primer dia."""

@@ -6,8 +6,28 @@
 <p class="intro">
   Registra depósitos, retiros y transferencias desde cualquier canal (Web, Móvil, Cajero o Sucursal).
   Cada operación se supervisa en <strong>tiempo real</strong> por el motor de fraude: si supera los
-  límites o presenta anomalías, se bloquea y se genera una alerta.
+  límites o presenta anomalías, se bloquea y se genera una alerta. La cuenta además tiene un
+  <strong>estado</strong> (ACTIVA / EN_REVISION / BLOQUEADA / CERRADA) que puede impedir la operación,
+  y cada operación guarda una <strong>fotografía del saldo</strong> para poder deshacerla.
 </p>
+
+{% if mementos %}
+<div class="panel">
+  <h2>Deshacer ultima operacion (Memento)</h2>
+  <p class="intro">Cuentas con fotografías de saldo disponibles para revertir su última operación:</p>
+  <form method="post" class="form-inline">
+    <input type="hidden" name="accion" value="deshacer">
+    <label>Cuenta
+      <select name="numero_cuenta" required>
+        {% for numero, cantidad in mementos.items() %}
+          <option value="{{ numero }}">{{ numero }} ({{ cantidad }} snapshot{{ 's' if cantidad > 1 }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Deshacer ultima operacion</button>
+  </form>
+</div>
+{% endif %}
 
 <div class="grid-dos">
   <div class="panel">
@@ -37,10 +57,19 @@
   </div>
 
   <div class="panel">
-    <h2>Historial</h2>
+    <h2>Historial (recorrido con ITERATOR)</h2>
+    <form method="get" class="form-inline">
+      <label>Filtrar por tipo
+        <select name="tipo">
+          <option value="">Todos</option>
+          {% for t in tipos %}<option value="{{ t }}" {{ 'selected' if filtro == t }}>{{ t }}</option>{% endfor %}
+        </select>
+      </label>
+      <button type="submit">Filtrar</button>
+    </form>
     <table class="tabla">
       <tr><th>Cuenta</th><th>Tipo</th><th>Monto</th><th>Destino</th><th>Canal</th><th>Estado</th></tr>
-      {% for t in transacciones[:8] %}
+      {% for t in transacciones %}
         <tr>
           <td>{{ t.numero_cuenta }}</td>
           <td>{{ t.tipo }}</td>
@@ -51,6 +80,11 @@
         </tr>
       {% endfor %}
     </table>
+    <p class="form-inline">
+      {% if pagina > 1 %}<a href="{{ url_for('transacciones', tipo=filtro, pagina=pagina-1) }}">&laquo; Anterior</a>{% endif %}
+      Pagina {{ pagina }} de {{ total_paginas }}
+      {% if pagina < total_paginas %}<a href="{{ url_for('transacciones', tipo=filtro, pagina=pagina+1) }}">Siguiente &raquo;</a>{% endif %}
+    </p>
   </div>
 </div>
 

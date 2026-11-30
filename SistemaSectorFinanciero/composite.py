@@ -16,8 +16,12 @@
  Asi se puede calcular el patrimonio neto de UN cliente o de TODO
  el banco con el mismo algoritmo recursivo.
 
- ==== LUGAR DONDE SE TRABAJA EL PATRON (SEMANA 8) ====
- - Ruta /cartera (app.py): arbol de productos + patrimonio neto.
+  ==== LUGAR DONDE SE TRABAJA EL PATRON (SEMANA 8) ====
+  - Ruta /cartera (app.py): arbol de productos + patrimonio neto.
+
+  SEMANA 14 - VISITOR: cada componente implementa `aceptar()`
+  (doble despacho) para que los visitantes de la semana 14 puedan
+  recorrer el arbol sin conocer sus clases concretas.
 =================================================================
 """
 
@@ -46,6 +50,11 @@ class ComponenteFinanciero:
     def es_compuesto(self):
         return bool(self.hijos())
 
+    def aceptar(self, visitante):
+        """SEMANA 14 - VISITOR: doble despacho. Cada clase concreta
+        sabe a que metodo del visitante debe dirigirse."""
+        visitante.visita_compuesto(self)
+
     def resumen(self, nivel=0):
         """Recorrido recursivo del arbol (preorden)."""
         return [(nivel, self.nombre, self.valor())] + [
@@ -66,6 +75,9 @@ class HojaCuenta(ComponenteFinanciero):
     def valor(self):
         return self._fila["saldo"]
 
+    def aceptar(self, visitante):
+        visitante.visita_cuenta(self)
+
 
 class HojaPrestamo(ComponenteFinanciero):
     """Hoja PASIVA: el prestamo es una deuda, resta patrimonio."""
@@ -76,6 +88,9 @@ class HojaPrestamo(ComponenteFinanciero):
 
     def valor(self):
         return -self._fila["monto"]
+
+    def aceptar(self, visitante):
+        visitante.visita_prestamo(self)
 
 
 class HojaInversion(ComponenteFinanciero):
@@ -89,6 +104,9 @@ class HojaInversion(ComponenteFinanciero):
         f = self._fila
         estimado = f["monto"] * f["tasa"] * f["plazo_meses"] / 12.0
         return f["monto"] + estimado
+
+    def aceptar(self, visitante):
+        visitante.visita_inversion(self)
 
 
 # =================================================================
